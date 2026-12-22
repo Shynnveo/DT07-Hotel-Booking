@@ -235,7 +235,7 @@
         <button type="button" class="roletab" id="tab-login-admin" onclick="setLoginTab('admin')">Nhân viên / Quản trị</button>
       </div>
       <form onsubmit="return doLogin(event)">
-        <div class="field"><label>Email hoặc số điện thoại</label><input id="loginUser" value="lan.nguyen@demo.vn"></div>
+        <div class="field"><label>Email hoặc số điện thoại</label><input id="loginUser" value="khach1@gmail.com"></div>
         <div class="field"><label>Mật khẩu</label><input type="password" id="loginPass" value="Demo@123"></div>
         <button class="btn btn-gold" type="submit" style="width:100%;justify-content:center;display:flex;">Đăng nhập</button>
       </form>
@@ -480,7 +480,7 @@ function setLoginTab(t) {
   loginTab = t;
   $("tab-login-khach").classList.toggle("active", t === "khach");
   $("tab-login-admin").classList.toggle("active", t === "admin");
-  $("loginUser").value = t === "khach" ? "lan.nguyen@demo.vn" : "quanly@hotelcore.vn";
+  $("loginUser").value = t === "khach" ? "khach1@gmail.com" : "nv2@hoteldt07.vn";
   $("loginError").style.display = "none";
 }
 async function doLogin(e) {
