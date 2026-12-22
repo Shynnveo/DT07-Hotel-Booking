@@ -1,0 +1,56 @@
+### Bộ yêu cầu mẫu (VS Code: tiện ích REST Client; IntelliJ: HTTP Client). Chạy lần lượt từ trên xuống.
+@base = http://localhost:8080
+
+### 1. Đăng nhập khách hàng
+# @name loginKhach
+POST {{base}}/api/auth/login
+Content-Type: application/json
+
+{"username": "lan.nguyen@demo.vn", "password": "Demo@123", "portal": "khach"}
+
+###
+@tokenKhach = {{loginKhach.response.body.token}}
+
+### 2. Tìm phòng trống (đổi ngày về tương lai gần)
+GET {{base}}/api/rooms/available?checkin=2027-03-10&checkout=2027-03-12&guests=2
+Authorization: Bearer {{tokenKhach}}
+
+### 3. Đặt phòng (thay roomId bằng một phòng trống ở bước 2)
+POST {{base}}/api/bookings
+Authorization: Bearer {{tokenKhach}}
+Content-Type: application/json
+
+{"roomId": 1, "checkin": "2027-03-10", "checkout": "2027-03-12", "guests": 2, "specialRequest": "Tầng cao"}
+
+### 4. Phiếu đặt của tôi
+GET {{base}}/api/bookings/mine
+Authorization: Bearer {{tokenKhach}}
+
+### 5. Đặt lại cùng phòng, cùng ngày (phải 409 ROOM_ALREADY_BOOKED)
+POST {{base}}/api/bookings
+Authorization: Bearer {{tokenKhach}}
+Content-Type: application/json
+
+{"roomId": 1, "checkin": "2027-03-11", "checkout": "2027-03-13", "guests": 1}
+
+### 6. Đăng nhập quản lý
+# @name loginAdmin
+POST {{base}}/api/auth/login
+Content-Type: application/json
+
+{"username": "quanly@hotelcore.vn", "password": "Demo@123", "portal": "admin"}
+
+###
+@tokenAdmin = {{loginAdmin.response.body.token}}
+
+### 7. Tổng quan
+GET {{base}}/api/admin/overview
+Authorization: Bearer {{tokenAdmin}}
+
+### 8. Khách gọi API quản trị (phải 403)
+GET {{base}}/api/admin/overview
+Authorization: Bearer {{tokenKhach}}
+
+### 9. Xác nhận một phiếu đang chờ (thay id)
+POST {{base}}/api/admin/bookings/4/confirm
+Authorization: Bearer {{tokenAdmin}}
