@@ -19,7 +19,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
-@RequestMapping("/api")
+@RequestMapping({"/api", "/api/v1"})
 public class RoomController {
 
     private final QueryService queryService;
@@ -39,6 +39,17 @@ public class RoomController {
             @RequestParam(required = false) Long hotelId,
             @RequestParam(required = false) String type) {
         return queryService.availableRooms(checkin, checkout, guests, hotelId, type);
+    }
+
+    /** Đường dẫn theo đặc tả: GET /api/v1/hotels/{hotelId}/availability?checkIn=&checkOut=&guests=. */
+    @GetMapping("/hotels/{hotelId}/availability")
+    public List<RoomDto> availability(
+            @PathVariable Long hotelId,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate checkIn,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate checkOut,
+            @RequestParam(defaultValue = "1") int guests,
+            @RequestParam(required = false) String type) {
+        return queryService.availableRooms(checkIn, checkOut, guests, hotelId, type);
     }
 
     @GetMapping("/admin/rooms")

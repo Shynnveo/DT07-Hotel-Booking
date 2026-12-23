@@ -83,6 +83,9 @@ final class Sql {
     static final String BOOKINGS_BY_ID = " WHERE r.reservation_id = ?";
     static final String BOOKINGS_COND_CUSTOMER = "r.customer_id = ?";
     static final String BOOKINGS_COND_SEARCH = "(r.reservation_code ILIKE ? OR c.full_name ILIKE ?)";
+    static final String BOOKINGS_COND_STATUS = "r.reservation_status = ?";
+    static final String BOOKINGS_COND_FROM = "r.expected_checkin >= ?";
+    static final String BOOKINGS_COND_TO = "r.expected_checkin <= ?";
     static final String BOOKINGS_ORDER = " ORDER BY r.reservation_id DESC";
     static final String LIMIT = " LIMIT ?";
 

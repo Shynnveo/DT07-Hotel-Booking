@@ -1,6 +1,8 @@
 package com.hotelcore.service;
 
 import com.hotelcore.dto.BookingDto;
+import com.hotelcore.dto.ChangeDatesRequest;
+import com.hotelcore.dto.ChangeDatesResponse;
 import com.hotelcore.dto.CreateBookingRequest;
 import com.hotelcore.exception.ApiException;
 import com.hotelcore.model.Customer;
@@ -170,6 +172,63 @@ public class BookingService {
         return queryService.booking(reservationId);
     }
 
+    // ------------------------------------------------------------------ ĐỔI NGÀY (BR09)
+    /** Chỉ đổi khi phiếu còn Chờ xác nhận hoặc Đã xác nhận; Exclusion Constraint kiểm tra lại trùng lịch khi cập nhật (409). */
+    @Transactional
+    public ChangeDatesResponse changeDates(Session session, Long reservationId, ChangeDatesRequest req) {
+        if (!req.newCheckout().isAfter(req.newCheckin())) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_DATES", "Ngày trả phải sau ngày nhận (tối thiểu 1 đêm)");
+        }
+        if (req.newCheckin().isBefore(LocalDate.now())) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "CHECKIN_IN_PAST", "Ngày nhận phòng không được ở quá khứ");
+        }
+        Reservation reservation = lock(reservationId);
+        ensureAccess(session, reservation);
+        String status = reservation.getReservationStatus();
+        if (!"PENDING".equals(status) && !"CONFIRMED".equals(status)) {
+            throw new ApiException(HttpStatus.CONFLICT, "INVALID_STATUS",
+                    "Chỉ đổi ngày khi phiếu còn Chờ xác nhận hoặc Đã xác nhận (hiện tại: " + status + ")");
+        }
+        BigDecimal oldTotal = queryService.payable(reservationId);
+        List<ReservationRoom> targets = new ArrayList<>();
+        for (ReservationRoom line : reservationRoomRepository.findByReservationId(reservationId)) {
+            if ("ACTIVE".equals(line.getRoomBookingStatus())
+                    && (req.reservationRoomId() == null || req.reservationRoomId().equals(line.getReservationRoomId()))) {
+                targets.add(line);
+            }
+        }
+        if (targets.isEmpty()) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "RESERVATION_ROOM_NOT_FOUND", "Không tìm thấy phòng đang hiệu lực để đổi ngày");
+        }
+        for (ReservationRoom line : targets) {
+            RoomType type = line.getRoomType();
+            line.setCheckinDate(req.newCheckin());
+            line.setCheckoutDate(req.newCheckout());
+            line.setNightlyPrice(pricingService.averageNightly(type.getRoomTypeId(), type.getBasePrice(),
+                    req.newCheckin(), req.newCheckout()));
+            reservationRoomRepository.saveAndFlush(line); // Exclusion Constraint chặn trùng lịch ở đây
+        }
+        LocalDate minIn = null;
+        LocalDate maxOut = null;
+        for (ReservationRoom line : reservationRoomRepository.findByReservationId(reservationId)) {
+            if ("CANCELLED".equals(line.getRoomBookingStatus())) {
+                continue;
+            }
+            if (minIn == null || line.getCheckinDate().isBefore(minIn)) {
+                minIn = line.getCheckinDate();
+            }
+            if (maxOut == null || line.getCheckoutDate().isAfter(maxOut)) {
+                maxOut = line.getCheckoutDate();
+            }
+        }
+        reservation.setExpectedCheckin(minIn);
+        reservation.setExpectedCheckout(maxOut);
+        reservationRepository.flush();
+        activity(session, "RESERVATION_CHANGE_DATES", reservationId, reservation.getReservationCode());
+        BigDecimal newTotal = queryService.payable(reservationId);
+        return new ChangeDatesResponse(queryService.booking(reservationId), oldTotal, newTotal, newTotal.subtract(oldTotal));
+    }
+
     // ------------------------------------------------------------------ XÁC NHẬN
     @Transactional
     public BookingDto confirm(Session session, Long reservationId) {
@@ -267,6 +326,7 @@ public class BookingService {
     @Transactional
     public BookingDto pay(Session session, Long reservationId, BigDecimal amount, String method) {
         Reservation reservation = lock(reservationId);
+        ensureAccess(session, reservation); // khách chỉ thanh toán phiếu của mình (BR13)
         String status = reservation.getReservationStatus();
         if ("CANCELLED".equals(status) || "COMPLETED".equals(status) || "NO_SHOW".equals(status)) {
             throw new ApiException(HttpStatus.CONFLICT, "INVALID_STATUS", "Không thể thu tiền cho phiếu ở trạng thái " + status);

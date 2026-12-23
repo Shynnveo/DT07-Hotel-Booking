@@ -23,7 +23,7 @@ public class AuthInterceptor implements HandlerInterceptor {
             return true;
         }
         String path = request.getRequestURI();
-        if (!path.startsWith("/api/") || path.equals("/api/auth/login")) {
+        if (!path.startsWith("/api/") || path.equals("/api/auth/login") || path.equals("/api/v1/auth/login")) {
             return true;
         }
         String header = request.getHeader("Authorization");
@@ -32,7 +32,7 @@ public class AuthInterceptor implements HandlerInterceptor {
             reject(response, 401, "UNAUTHORIZED", "Chưa đăng nhập hoặc phiên đã hết hạn");
             return false;
         }
-        if (path.startsWith("/api/admin/") && !session.isStaff()) {
+        if ((path.startsWith("/api/admin/") || path.startsWith("/api/v1/admin/")) && !session.isStaff()) {
             reject(response, 403, "FORBIDDEN", "Chỉ nhân viên mới được dùng chức năng quản trị");
             return false;
         }

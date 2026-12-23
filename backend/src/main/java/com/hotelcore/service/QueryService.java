@@ -116,6 +116,12 @@ public class QueryService {
     /** Danh sách phiếu đặt mới nhất trước; lọc theo khách hàng và/hoặc từ khóa (mã phiếu, tên khách); giới hạn số dòng. */
     @Transactional(readOnly = true)
     public List<BookingDto> bookings(Long customerId, String q, int limit) {
+        return bookings(customerId, q, null, null, null, limit);
+    }
+
+    /** Như trên, thêm lọc theo trạng thái và khoảng ngày nhận phòng dự kiến [from, to]. */
+    @Transactional(readOnly = true)
+    public List<BookingDto> bookings(Long customerId, String q, String status, LocalDate from, LocalDate to, int limit) {
         StringBuilder sql = new StringBuilder(Sql.BOOKINGS);
         List<Object> params = new ArrayList<>();
         String sep = " WHERE ";
@@ -129,6 +135,25 @@ public class QueryService {
             sql.append(sep).append(Sql.BOOKINGS_COND_SEARCH);
             params.add(like);
             params.add(like);
+        }
+        if (status != null && !status.isBlank()) {
+            String st = status.trim().toUpperCase();
+            if (!List.of("PENDING", "CONFIRMED", "CHECKED_IN", "COMPLETED", "CANCELLED", "NO_SHOW").contains(st)) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_STATUS_FILTER", "Trạng thái lọc không hợp lệ: " + status);
+            }
+            sql.append(sep).append(Sql.BOOKINGS_COND_STATUS);
+            params.add(st);
+            sep = " AND ";
+        }
+        if (from != null) {
+            sql.append(sep).append(Sql.BOOKINGS_COND_FROM);
+            params.add(from);
+            sep = " AND ";
+        }
+        if (to != null) {
+            sql.append(sep).append(Sql.BOOKINGS_COND_TO);
+            params.add(to);
+            sep = " AND ";
         }
         sql.append(Sql.BOOKINGS_ORDER).append(Sql.LIMIT);
         params.add(Math.max(1, Math.min(limit, 500)));

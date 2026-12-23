@@ -433,7 +433,7 @@
     <div class="field"><label>Số khách</label><select id="bkGuests"><option value="1">1</option><option value="2" selected>2</option><option value="3">3</option><option value="4">4</option></select></div>
     <div class="modalfoot">
       <button class="btn btn-ghost" onclick="closeModal()">Huỷ</button>
-      <button class="btn btn-gold" onclick="confirmBooking()">Xác nhận đặt phòng</button>
+      <button class="btn btn-gold" id="btnConfirmBook" onclick="confirmBooking()">Xác nhận đặt phòng</button>
     </div>
   </div>
 </div>
@@ -469,8 +469,17 @@ function toast(msg) { const t = document.getElementById("toast"); t.textContent 
 function initials(name) { const p = String(name || "?").trim().split(/\s+/); return ((p[0] || "")[0] || "") + ((p[p.length - 1] || "")[0] || ""); }
 function $(id) { return document.getElementById(id); }
 
-async function api(method, path, body) {
-  const headers = { "Accept": "application/json" };
+// Chặn gửi trùng: nếu cùng một yêu cầu ghi (POST/PATCH...) đang chạy thì dùng lại kết quả đó, tránh bấm đúp ra 2 phiếu/2 thông báo
+const inflightApi = new Map();
+function api(method, path, body, extraHeaders) {
+  if (method === "GET") return apiRaw(method, path, body, extraHeaders);
+  const key = method + " " + path + " " + JSON.stringify(body === undefined ? null : body);
+  if (inflightApi.has(key)) return inflightApi.get(key);
+  const p = apiRaw(method, path, body, extraHeaders).finally(() => inflightApi.delete(key));
+  inflightApi.set(key, p); return p;
+}
+async function apiRaw(method, path, body, extraHeaders) {
+  const headers = Object.assign({ "Accept": "application/json" }, extraHeaders || {});
   if (body !== undefined) headers["Content-Type"] = "application/json";
   if (session) headers["Authorization"] = "Bearer " + session.token;
   let res;
@@ -606,9 +615,10 @@ function renderRoomCards() {
 }
 
 // ---------------- khách hàng: đặt phòng ----------------
-let activeRoomId = null;
+let activeRoomId = null, bookingKey = null, bookingBusy = false;
+function newKey() { return (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : "k" + Date.now() + "-" + Math.random().toString(36).slice(2); }
 function openModal(roomId) {
-  activeRoomId = roomId;
+  activeRoomId = roomId; bookingKey = newKey();
   const r = availableRooms.find(x => x.roomId === roomId); if (!r) return;
   $("modalRoomInfo").textContent = `${r.code} · ${r.typeName} · ${r.hotelName} · ${fmtVND(r.price)}/đêm`;
   $("bkIn").value = $("fCheckin").value; $("bkOut").value = $("fCheckout").value;
@@ -618,12 +628,15 @@ function openModal(roomId) {
 }
 function closeModal() { $("bookOverlay").classList.remove("open"); }
 async function confirmBooking() {
+  if (bookingBusy) return;                       // đang gửi: bỏ qua lần bấm thứ hai
+  bookingBusy = true; const btn = $("btnConfirmBook"); if (btn) btn.disabled = true;
   try {
     const d = await api("POST", "/api/bookings", { roomId: activeRoomId, checkin: $("bkIn").value, checkout: $("bkOut").value,
-      guests: parseInt($("bkGuests").value, 10), specialRequest: $("bkNote").value || null });
+      guests: parseInt($("bkGuests").value, 10), specialRequest: $("bkNote").value || null }, { "Idempotency-Key": bookingKey });
     closeModal(); toast(`Đã giữ chỗ phòng ${d.rooms} — mã đặt ${d.code} (${fmtVND(d.total)})`);
     await refreshCustomer();
   } catch (e) { closeModal(); fail(e); await filterRooms().catch(() => {}); }
+  finally { bookingBusy = false; if (btn) btn.disabled = false; }
 }
 
 // ---------------- khách hàng: đặt phòng của tôi ----------------
@@ -638,7 +651,7 @@ function renderMyBookings() {
   $("liveK").textContent = "Hiển thị " + mine.length + (fs ? " / " + myBookings.length : "") + " lượt · tự động cập nhật mỗi 3 giây";
   $("myBookingsBody").innerHTML = mine.map(b => `
     <tr><td>${esc(b.code)}</td><td>${esc(b.rooms)}</td><td>${fmtDate(b.checkin)}</td><td>${fmtDate(b.checkout)}</td><td>${fmtVND(b.total)}</td><td>${badge(RES_VN[b.status])}</td>
-    <td>${b.status === "PENDING" || b.status === "CONFIRMED" ? `<button class="btn btn-sm btn-ghost" onclick="cancelMy(${b.reservationId},'${esc(b.code)}')">Huỷ</button>` : ""}</td></tr>`).join("")
+    <td>${b.status === "PENDING" || b.status === "CONFIRMED" ? `<button class="btn btn-sm" onclick="changeDates(${b.reservationId},'${esc(b.code)}','${b.checkin}','${b.checkout}')">Đổi ngày</button> <button class="btn btn-sm btn-ghost" onclick="cancelMy(${b.reservationId},'${esc(b.code)}')">Huỷ</button>` : ""}</td></tr>`).join("")
     || `<tr><td colspan="7" class="muted">${$("fmStatus").value ? "Không có lượt đặt nào phù hợp với bộ lọc." : "Bạn chưa có lượt đặt phòng nào."}</td></tr>`;
 }
 async function cancelMy(id, code) {
@@ -712,6 +725,7 @@ function renderBookingsAdmin() {
     if (b.status === "CONFIRMED") a = `<button class="btn btn-sm btn-gold" onclick="bookingAct(${b.reservationId},'check-in','${esc(b.code)}')">Nhận phòng</button>`;
     if (b.status === "CHECKED_IN") a = `<button class="btn btn-sm btn-gold" onclick="bookingAct(${b.reservationId},'check-out','${esc(b.code)}')">Trả phòng</button>`;
     if (unpaid) a += `<button class="btn btn-sm" onclick="bookingAct(${b.reservationId},'pay','${esc(b.code)}')">Thu tiền</button>`;
+    if (b.status === "PENDING" || b.status === "CONFIRMED") a += `<button class="btn btn-sm" onclick="changeDates(${b.reservationId},'${esc(b.code)}','${b.checkin}','${b.checkout}')">Đổi ngày</button>`;
     if (b.status === "PENDING" || b.status === "CONFIRMED") a += `<button class="btn btn-sm btn-ghost" onclick="cancelAdmin(${b.reservationId},'${esc(b.code)}')">Huỷ</button>`;
     return `<tr><td>${esc(b.code)}</td><td>${esc(b.customerName)}</td><td>${esc(b.rooms)}</td><td>${fmtDate(b.checkin)} → ${fmtDate(b.checkout)}</td>
       <td>${badge(PAY_VN[b.paymentStatus])}<div class="muted" style="font-size:11px">${fmtVND(b.paid)} / ${fmtVND(b.payable)}</div></td><td>${badge(RES_VN[b.status])}</td><td><div class="row-actions">${a}</div></td></tr>`;
@@ -749,6 +763,16 @@ async function liveTick() {
 }
 setInterval(liveTick, LIVE_MS);
 
+async function changeDates(id, code, ci, co) {   // PATCH /api/bookings/{id}/dates (BR09)
+  const a = prompt("Ngày nhận mới cho " + code + " (yyyy-mm-dd):", ci); if (a === null) return;
+  const b = prompt("Ngày trả mới (yyyy-mm-dd):", co); if (b === null) return;
+  try {
+    const r = await api("PATCH", `/api/bookings/${id}/dates`, { newCheckin: a.trim(), newCheckout: b.trim() });
+    const d = Number(r.priceDifference || 0);
+    toast(code + ": đã đổi ngày" + (d > 0 ? ", phải trả thêm " + fmtVND(d) : d < 0 ? ", giảm " + fmtVND(-d) : ", giá không đổi"));
+    if (session.role === "CUSTOMER") await refreshCustomer(); else await refreshAdmin();
+  } catch (e) { fail(e); }
+}
 let quickTimer = null;
 function onAdminQuickSearch() {          // tìm cả khách hàng lẫn phiếu đặt theo từ khóa ở thanh trên
   $("custSearch").value = $("adminQuickSearch").value;

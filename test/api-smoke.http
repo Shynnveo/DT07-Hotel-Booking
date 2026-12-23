@@ -54,3 +54,46 @@ Authorization: Bearer {{tokenKhach}}
 ### 9. Xác nhận một phiếu đang chờ (thay id)
 POST {{base}}/api/admin/bookings/4/confirm
 Authorization: Bearer {{tokenAdmin}}
+
+### 10. Đặt phòng có Idempotency-Key (gửi hai lần cùng khóa và cùng nội dung: lần hai trả đúng phiếu cũ, không tạo thêm)
+POST {{base}}/api/v1/bookings
+Authorization: Bearer {{tokenKhach}}
+Idempotency-Key: demo-key-001
+Content-Type: application/json
+
+{"roomId": 2, "checkin": "2027-04-01", "checkout": "2027-04-03", "guests": 1}
+
+### 11. Cùng khóa nhưng khác nội dung (phải 422 IDEMPOTENCY_KEY_REUSED)
+POST {{base}}/api/v1/bookings
+Authorization: Bearer {{tokenKhach}}
+Idempotency-Key: demo-key-001
+Content-Type: application/json
+
+{"roomId": 2, "checkin": "2027-05-01", "checkout": "2027-05-03", "guests": 1}
+
+### 12. Đổi ngày (thay id bằng reservationId của phiếu ở mục 10; trùng lịch phải 409)
+PATCH {{base}}/api/v1/bookings/ID/dates
+Authorization: Bearer {{tokenKhach}}
+Content-Type: application/json
+
+{"newCheckin": "2027-04-05", "newCheckout": "2027-04-08"}
+
+### 13. Xem một phiếu và lọc theo trạng thái, khoảng ngày
+GET {{base}}/api/v1/bookings/ID
+Authorization: Bearer {{tokenKhach}}
+
+###
+GET {{base}}/api/v1/admin/bookings?status=PENDING&from=2027-01-01&to=2027-12-31&limit=50
+Authorization: Bearer {{tokenAdmin}}
+
+### 14. Thanh toán một phần (201, có Idempotency-Key)
+POST {{base}}/api/v1/bookings/ID/payments
+Authorization: Bearer {{tokenKhach}}
+Idempotency-Key: pay-key-001
+Content-Type: application/json
+
+{"amount": 500000, "method": "BANK_TRANSFER"}
+
+### 15. Tìm phòng trống theo đường dẫn của đặc tả
+GET {{base}}/api/v1/hotels/1/availability?checkIn=2027-04-01&checkOut=2027-04-03&guests=2
+Authorization: Bearer {{tokenKhach}}

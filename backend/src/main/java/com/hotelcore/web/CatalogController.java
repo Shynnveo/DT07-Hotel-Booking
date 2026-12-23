@@ -9,7 +9,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
-@RequestMapping("/api/catalog")
+@RequestMapping({"/api/catalog", "/api/v1/catalog"})
 public class CatalogController {
 
     private final QueryService queryService;
