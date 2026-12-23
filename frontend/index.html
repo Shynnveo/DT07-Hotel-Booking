@@ -310,6 +310,10 @@
           <div class="eyebrow">LỊCH SỬ</div>
           <h1 class="pagetitle">Đặt phòng của tôi</h1>
           <p class="pagesub">Theo dõi trạng thái các lượt đặt phòng của bạn.</p>
+          <div class="toolbar">
+            <select id="fmStatus" onchange="renderMyBookings()"><option value="">Tất cả trạng thái</option><option value="PENDING">Chờ xác nhận</option><option value="CONFIRMED">Đã xác nhận</option><option value="CHECKED_IN">Đã nhận phòng</option><option value="COMPLETED">Đã trả phòng</option><option value="CANCELLED">Đã huỷ</option><option value="NO_SHOW">Không đến</option></select>
+            <span class="muted" id="liveK" style="font-size:12.5px;"></span>
+          </div>
           <div class="card"><div class="scrollx"><table>
             <thead><tr><th>Mã đặt</th><th>Phòng</th><th>Nhận phòng</th><th>Trả phòng</th><th>Tổng tiền</th><th>Trạng thái</th><th></th></tr></thead>
             <tbody id="myBookingsBody"></tbody>
@@ -396,7 +400,14 @@
         <section class="tab-a" id="tab-a-bookings" style="display:none;">
           <div class="eyebrow">GIAO DỊCH ĐẶT PHÒNG</div>
           <h1 class="pagetitle">Đặt phòng</h1>
-          <p class="pagesub">Xác nhận, nhận phòng, trả phòng hoặc huỷ đặt phòng. Hiển thị 100 phiếu mới nhất; dùng ô tìm kiếm phía trên (mã phiếu hoặc tên khách) để tìm các phiếu cũ hơn.</p>
+          <p class="pagesub">Xác nhận, nhận phòng, trả phòng hoặc huỷ đặt phòng. Hiển thị 100 phiếu mới nhất; dùng ô tìm kiếm phía trên (mã phiếu hoặc tên khách) để tìm các phiếu cũ hơn. Khi bật bộ lọc, hệ thống xét trong 500 phiếu mới nhất.</p>
+          <div class="toolbar">
+            <select id="fbStatus" onchange="onBookingFilter()"><option value="">Tất cả trạng thái</option><option value="PENDING">Chờ xác nhận</option><option value="CONFIRMED">Đã xác nhận</option><option value="CHECKED_IN">Đã nhận phòng</option><option value="COMPLETED">Đã trả phòng</option><option value="CANCELLED">Đã huỷ</option><option value="NO_SHOW">Không đến</option></select>
+            <select id="fbPay" onchange="onBookingFilter()"><option value="">Tất cả thanh toán</option><option value="UNPAID">Chưa thanh toán</option><option value="PARTIAL">Thanh toán một phần</option><option value="PAID">Đã thanh toán</option></select>
+            <select id="fbBranch" onchange="onBookingFilter()"><option value="">Tất cả chi nhánh</option></select>
+            <button class="btn btn-ghost" onclick="clearBookingFilter()">Xóa lọc</button>
+            <span class="muted" id="liveA" style="font-size:12.5px;"></span>
+          </div>
           <div class="card"><div class="scrollx"><table>
             <thead><tr><th>Mã đặt</th><th>Khách hàng</th><th>Phòng</th><th>Nhận / Trả</th><th>Thanh toán</th><th>Trạng thái</th><th></th></tr></thead>
             <tbody id="bookingsAdminBody"></tbody>
@@ -547,7 +558,7 @@ async function loadCatalog() {
   hotels = await api("GET", "/api/catalog/hotels");
   typesApi = await api("GET", "/api/catalog/room-types");
   const hopts = hotels.map(h => ({ value: h.hotelId, label: h.hotelName }));
-  ["qBranch", "fBranch", "aRoomBranch", "custBranch"].forEach(id => fillSelect(id, hopts));
+  ["qBranch", "fBranch", "aRoomBranch", "custBranch", "fbBranch"].forEach(id => fillSelect(id, hopts));
   fillSelect("fType", typesApi.map(t => ({ value: t.typeName, label: t.typeName })));
   $("typeGrid").innerHTML = typesApi.map(t => `
     <div class="roomcard">
@@ -623,10 +634,12 @@ async function refreshCustomer() {
   if ($("fCheckin").value && $("fCheckout").value) await filterRooms();
 }
 function renderMyBookings() {
-  $("myBookingsBody").innerHTML = myBookings.map(b => `
+  const fs = $("fmStatus").value, mine = myBookings.filter(b => !fs || b.status === fs);
+  $("liveK").textContent = "Hiển thị " + mine.length + (fs ? " / " + myBookings.length : "") + " lượt · tự động cập nhật mỗi 3 giây";
+  $("myBookingsBody").innerHTML = mine.map(b => `
     <tr><td>${esc(b.code)}</td><td>${esc(b.rooms)}</td><td>${fmtDate(b.checkin)}</td><td>${fmtDate(b.checkout)}</td><td>${fmtVND(b.total)}</td><td>${badge(RES_VN[b.status])}</td>
     <td>${b.status === "PENDING" || b.status === "CONFIRMED" ? `<button class="btn btn-sm btn-ghost" onclick="cancelMy(${b.reservationId},'${esc(b.code)}')">Huỷ</button>` : ""}</td></tr>`).join("")
-    || `<tr><td colspan="7" class="muted">Bạn chưa có lượt đặt phòng nào.</td></tr>`;
+    || `<tr><td colspan="7" class="muted">${$("fmStatus").value ? "Không có lượt đặt nào phù hợp với bộ lọc." : "Bạn chưa có lượt đặt phòng nào."}</td></tr>`;
 }
 async function cancelMy(id, code) {
   if (!confirm("Huỷ đặt phòng " + code + "?")) return;
@@ -635,13 +648,14 @@ async function cancelMy(id, code) {
 }
 
 // ---------------- quản trị ----------------
-async function refreshAdmin() {
+async function refreshAdmin(silent) {
   try {
     const q = ($("adminQuickSearch").value || "").trim(), qs = q ? "&q=" + encodeURIComponent(q) : "";
-    const [ov, rooms, cus, bks] = await Promise.all([api("GET", "/api/admin/overview"), api("GET", "/api/admin/rooms"), api("GET", "/api/admin/customers?limit=100" + qs), api("GET", "/api/admin/bookings?limit=100" + qs)]);
+    const [ov, rooms, cus, bks] = await Promise.all([api("GET", "/api/admin/overview"), api("GET", "/api/admin/rooms"), api("GET", "/api/admin/customers?limit=100" + qs), api("GET", "/api/admin/bookings?limit=" + (bookingFilterActive() ? 500 : 100) + qs)]);
     adminRooms = rooms; adminCustomers = cus; adminBookings = bks;
     renderOverview(ov); renderRoomsAdmin(); drawCustomers(); renderBookingsAdmin();
-  } catch (e) { fail(e); }
+    liveOk();
+  } catch (e) { if (silent) liveFail(); else fail(e); }
 }
 function renderOverview(ov) {
   $("kpiGrid").innerHTML = [["Tổng số phòng", ov.totalRooms], ["Phòng trống", ov.freeRooms], ["Đặt phòng đang chờ xử lý", ov.pendingBookings], ["Doanh thu đã thu", fmtVND(ov.revenue)]]
@@ -681,8 +695,17 @@ function drawCustomers() {
     <td><button class="btn btn-sm" onclick="toast('Hồ sơ ${esc(c.fullName)}: ${esc(c.code)}')">Chi tiết</button></td></tr>`).join("")
     || `<tr><td colspan="6" class="muted">Không tìm thấy khách hàng phù hợp.</td></tr>`;
 }
+function bookingFilterActive() { return !!($("fbStatus").value || $("fbPay").value || $("fbBranch").value); }
+function filteredAdminBookings() {
+  const s = $("fbStatus").value, p = $("fbPay").value, h = $("fbBranch").value;
+  return adminBookings.filter(b => (!s || b.status === s) && (!p || b.paymentStatus === p) && (!h || String(b.hotelId) === h));
+}
+function onBookingFilter() { refreshAdmin(); }
+function clearBookingFilter() { ["fbStatus", "fbPay", "fbBranch"].forEach(id => $(id).value = ""); refreshAdmin(); }
 function renderBookingsAdmin() {
-  $("bookingsAdminBody").innerHTML = adminBookings.map(b => {
+  const list = filteredAdminBookings();
+  $("liveA").textContent = "Hiển thị " + list.length + (bookingFilterActive() ? " / " + adminBookings.length : "") + " phiếu · tự động cập nhật mỗi 3 giây";
+  $("bookingsAdminBody").innerHTML = list.map(b => {
     const unpaid = b.status !== "CANCELLED" && b.status !== "COMPLETED" && b.paid < b.payable;
     let a = "";
     if (b.status === "PENDING") a = `<button class="btn btn-sm btn-gold" onclick="bookingAct(${b.reservationId},'confirm','${esc(b.code)}')">Xác nhận</button>`;
@@ -692,7 +715,7 @@ function renderBookingsAdmin() {
     if (b.status === "PENDING" || b.status === "CONFIRMED") a += `<button class="btn btn-sm btn-ghost" onclick="cancelAdmin(${b.reservationId},'${esc(b.code)}')">Huỷ</button>`;
     return `<tr><td>${esc(b.code)}</td><td>${esc(b.customerName)}</td><td>${esc(b.rooms)}</td><td>${fmtDate(b.checkin)} → ${fmtDate(b.checkout)}</td>
       <td>${badge(PAY_VN[b.paymentStatus])}<div class="muted" style="font-size:11px">${fmtVND(b.paid)} / ${fmtVND(b.payable)}</div></td><td>${badge(RES_VN[b.status])}</td><td><div class="row-actions">${a}</div></td></tr>`;
-  }).join("") || `<tr><td colspan="7" class="muted">Chưa có phiếu đặt phòng.</td></tr>`;
+  }).join("") || `<tr><td colspan="7" class="muted">${bookingFilterActive() ? "Không có phiếu nào phù hợp với bộ lọc." : "Chưa có phiếu đặt phòng."}</td></tr>`;
 }
 const ACT_VN = { "confirm": "đã xác nhận", "check-in": "đã nhận phòng", "check-out": "đã trả phòng", "pay": "đã thu đủ tiền" };
 async function bookingAct(id, act, code) {
@@ -704,6 +727,28 @@ async function cancelAdmin(id, code) {
   try { await api("POST", `/api/bookings/${id}/cancel`, { reason: "Huỷ bởi nhân viên" }); toast(`Đã huỷ ${code}`); await refreshAdmin(); }
   catch (e) { fail(e); }
 }
+
+// ---------------- tự động tải lại mỗi 3 giây ----------------
+const LIVE_MS = 3000; let liveBusy = false, liveFails = 0;
+function liveOk() { liveFails = 0; }
+function liveFail() { liveFails++; const t = "Mất kết nối, đang thử lại…"; if ($("liveA")) $("liveA").textContent = t; if ($("liveK")) $("liveK").textContent = t; }
+async function liveCustomer() {
+  try {
+    myBookings = await api("GET", "/api/bookings/mine"); renderMyBookings(); liveOk();
+    if ($("tab-k-search").style.display !== "none" && $("fCheckin").value && $("fCheckout").value) await filterRooms();
+  } catch (e) { liveFail(); }
+}
+async function liveTick() {
+  if (!session || liveBusy || document.hidden) return;
+  if ($("bookOverlay").classList.contains("open")) return;          // đang mở hộp thoại đặt phòng
+  const ae = document.activeElement;
+  if (ae && (ae.tagName === "INPUT" || ae.tagName === "TEXTAREA")) return;   // đang gõ
+  liveBusy = true;
+  try { if (session.role === "CUSTOMER") await liveCustomer(); else await refreshAdmin(true); }
+  finally { liveBusy = false; }
+}
+setInterval(liveTick, LIVE_MS);
+
 let quickTimer = null;
 function onAdminQuickSearch() {          // tìm cả khách hàng lẫn phiếu đặt theo từ khóa ở thanh trên
   $("custSearch").value = $("adminQuickSearch").value;
